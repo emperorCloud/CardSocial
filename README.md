@@ -1,46 +1,53 @@
 # CardSocial — Next.js 16 · Neon · Vercel Blob
 
-Panel SMM francophone (paiement manuel Orange Money / MTN MoMo, validation admin, envoi à un fournisseur SMM).
+Boutique de boost de visibilité (TikTok, Instagram, Facebook, YouTube) avec paiement manuel Orange Money / MTN MoMo,
+validation par l'administrateur et envoi automatique à un ou plusieurs fournisseurs SMM.
 
-## Stack
-- **Next.js 16** (App Router, Turbopack) · React 19 · Tailwind 4
-- **Neon Postgres** (`@neondatabase/serverless`) : services, réglages, commandes, reçus, rate limit
-- **Vercel Blob** : captures de paiement
-- **Vercel Cron** : synchronisation des statuts fournisseur
+## Déploiement sur Vercel (10 minutes)
+1. Poussez ce dossier sur GitHub, puis **Add New → Project** sur Vercel.
+2. **Storage → Create → Neon** puis **Storage → Create → Blob** : `DATABASE_URL` et `BLOB_READ_WRITE_TOKEN` sont ajoutées seules.
+3. Ajoutez les variables du fichier `.env.example` (section « Obligatoires » + `NEXT_PUBLIC_SITE_URL`).
+   - **`CRON_SECRET`** : vous l'inventez vous-même. Générez-la avec `openssl rand -hex 32` (ou `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`),
+     collez-la dans Vercel → Settings → Environment Variables. Vercel l'envoie ensuite automatiquement au cron : vous n'avez rien d'autre à faire.
+   - Même principe pour `SESSION_SECRET` et `ENCRYPTION_KEY`.
+4. Déployez. Le schéma et les services de démonstration se créent au premier appel.
+5. Ouvrez **`https://votre-site/<ADMIN_PATH>`**, connectez-vous, puis :
+   1. **Réglages** : remplacez les numéros Orange Money / MoMo (tant qu'ils sont ceux de démonstration, les commandes sont refusées) et le WhatsApp support.
+   2. **Fournisseurs** : ajoutez vos panneaux SMM (nom, URL d'API, clé), cliquez « Tester / solde ».
+   3. **Fournisseurs → Importer des services** : cherchez dans le catalogue du fournisseur, cliquez « Utiliser » : le service est pré-rempli (ID, coût converti en FCFA, quantités, prix suggéré).
+   4. **Services** : ajustez, activez, et supprimez les services de démonstration.
 
-## Déploiement sur Vercel
-1. Poussez ce dossier sur GitHub puis **Add New → Project** sur Vercel (preset Next.js détecté).
-2. **Storage → Create → Neon** : `DATABASE_URL` est ajoutée au projet.
-3. **Storage → Create → Blob** : `BLOB_READ_WRITE_TOKEN` est ajoutée au projet.
-4. Ajoutez les variables restantes (voir `.env.example`) :
-   `ADMIN_PASSWORD`, `SESSION_SECRET` (`openssl rand -base64 48`), `CRON_SECRET`, `SMM_API_KEY`, `SMM_API_URL`.
-5. Déployez. Le schéma SQL et les services de démonstration sont créés automatiquement au premier appel.
-6. Ouvrez `/admin`, connectez-vous, puis **remplacez les numéros marchands** (tant que ce sont ceux de démonstration, `POST /api/orders` répond 503) et corrigez les IDs de services fournisseur (`providerServiceId`) et coûts.
+## Plusieurs fournisseurs SMM
+- Chaque **service** est rattaché à un **fournisseur** (menu déroulant dans le formulaire de service).
+- Les **clés API** sont chiffrées (AES-256-GCM) en base ; elles ne sont jamais renvoyées au navigateur (masque `abc••••xyz`).
+- Une commande mémorise le fournisseur utilisé à l'envoi : changer le fournisseur d'un service n'affecte pas les commandes en cours.
+- Champ « valeur d'1 unité en FCFA » : si le panneau facture en USD, mettez par ex. 600 ; l'import convertit le coût en FCFA automatiquement.
+- `SMM_API_URL` + `SMM_API_KEY` sont facultatives : elles créent un premier fournisseur « principal » au tout premier démarrage.
 
-En local : `cp .env.example .env.local`, remplissez-le, puis `npm install && npm run dev`.
+## Page admin secrète
+- Aucun lien vers l'admin sur le site, ni dans le sitemap, ni dans `robots.txt`.
+- Elle n'existe que sous `/<ADMIN_PATH>` ; l'URL interne répond 404 ; sans `ADMIN_PATH` valide, elle est introuvable.
+- En plus : mot de passe, 8 essais / 15 min / IP, cookie `httpOnly` + `SameSite=Strict`, en-têtes `noindex`.
+- Changez `ADMIN_PATH` à tout moment dans Vercel (redéployer) pour « changer l'adresse ».
 
-## Ce qui a été corrigé par rapport à la version Express
-| Problème | Correction |
-|---|---|
-| Prise de contrôle admin (`claim-passcode`) | Route supprimée ; mot de passe uniquement via `ADMIN_PASSWORD` (≥ 10 car.), `SESSION_SECRET` obligatoire |
-| Pas de rate limit sur le login | 8 essais / 15 min / IP, stocké en base ; session = cookie `httpOnly`, `SameSite=Strict`, 12 h ; changer le mot de passe invalide les sessions |
-| Double dispatch / `reject` sans garde | Transitions atomiques SQL (`UPDATE … WHERE status IN (…)`) : un seul envoi possible par commande |
-| Perte de commandes (réécriture du fichier JSON) | Vraie base Postgres, plus de lecture-modification-écriture globale |
-| `receiptUrl` arbitraire | Le reçu doit exister dans la table `receipts` (téléversé via `/api/upload`, magic bytes vérifiés) |
-| Réutilisation d'une capture / d'une référence | Index uniques (hash SHA-256 de l'image, référence SMS) sur les commandes non rejetées |
-| Mock par défaut | Mode LIVE par défaut ; `SMM_MOCK_MODE=true` refusé en production (sauf `ALLOW_MOCK_IN_PROD=true`) |
-| Codes de suivi séquentiels (`CMD-2026-0015`) | Codes aléatoires `CS-XXXXXXXX` (32⁸ combinaisons) + rate limit sur le suivi |
-| Lien cible non vérifié | https obligatoire + domaine cohérent avec la plateforme du service |
-| SSRF partiel | Résolution DNS + blocage des IP privées/réservées, `redirect: 'error'`, https:443 uniquement |
-| Vente à perte | Tarif de vente ≤ coût fournisseur refusé à l'enregistrement d'un service |
-| Clé API SMM en base | Uniquement en variable d'environnement |
-| Remboursements invisibles | Statut fournisseur annulé/remboursé → `FAILED` avec note « remboursement client à traiter » |
-| Stockage local / serveur Express | Fichiers sur Blob, base Neon, routes API Next |
-| Firebase (code mort), brouillon de règles | Supprimés |
+## SEO déjà en place
+- `metadataBase`, canonical, Open Graph / Twitter Card (image 1200×630 avec votre logo), favicon / icône Apple / manifest PWA.
+- `sitemap.xml` et `robots.txt` générés ; pages de suivi et d'admin exclues de l'indexation.
+- Pages d'atterrissage dédiées : `/tiktok`, `/instagram`, `/facebook`, `/youtube` (contenu unique, tarifs, FAQ).
+- Données structurées JSON-LD : Organization, WebSite, FAQPage, BreadcrumbList, Service/AggregateOffer, ItemList (prix en XAF).
+- HTML sémantique, vrais liens `<Link>` (explorables par Google), rendu serveur, polices optimisées, images optimisées.
 
-## Points d'attention
-- **Cron** : `vercel.json` programme un passage quotidien (compatible plan Hobby). En plan Pro, passez à `*/5 * * * *`. Entre-temps, le suivi client et le bouton « Synchroniser » de l'admin rafraîchissent les statuts (max 1 appel fournisseur / 20 s / commande).
-- **Captures** : stockées en Blob *public* avec URL non devinable ; elles peuvent contenir des numéros de téléphone. Limite d'envoi 4 Mo (limite Vercel) : le navigateur compresse automatiquement les images plus lourdes.
-- **Timeout fournisseur** : la commande passe en `FAILED` avec l'avertissement « vérifiez le panneau avant de relancer » (elle a pu être créée chez le fournisseur). Un envoi resté en `DISPATCHING` > 10 min est basculé en `FAILED` par le cron.
-- **Vérification du paiement** : toujours manuelle (capture + référence). Pour des volumes réels, envisagez un agrégateur Mobile Money.
-- Les composants UI sont ceux de la version d'origine (`AdminPage` reste volumineux).
+À faire après la mise en ligne : ajouter votre domaine, renseigner `NEXT_PUBLIC_SITE_URL`, déclarer `https://votre-domaine/sitemap.xml`
+dans **Google Search Console** (et Bing Webmaster Tools), puis demander l'indexation de l'accueil.
+
+## Sécurité (corrections de la version Express)
+Admin sans « premier arrivé » · rate limit login/upload/commande/suivi (en base) · transitions de statut atomiques (pas de double envoi) ·
+reçus validés côté serveur + anti-réutilisation (SHA-256 de l'image, référence SMS) · mode simulation interdit en production ·
+codes de suivi aléatoires `CS-XXXXXXXX` · lien cible contrôlé par plateforme · SSRF (DNS + IP privées bloquées) · refus de vente à perte.
+
+## Notes
+- **Cron** : `vercel.json` = 1 passage / jour (plan Hobby). En plan Pro : `*/5 * * * *`. Le suivi client et le bouton « Synchroniser » rafraîchissent aussi les statuts.
+- **Captures** : limite Vercel ≈ 4,5 Mo ; le navigateur compresse automatiquement. Stockage Blob public, URL non devinable.
+- **Timeout fournisseur** : commande en `FAILED` avec l'avertissement « vérifier chez le fournisseur avant de relancer ».
+- Les « Conditions de service » sont un modèle générique : faites-les relire avant mise en production.
+- Développement local : `cp .env.example .env.local`, renseignez-le, puis `npm install && npm run dev`.

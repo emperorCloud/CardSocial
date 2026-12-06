@@ -1,10 +1,10 @@
 import { requireAdmin } from '@/lib/auth';
-import { env } from '@/lib/env';
 import { HttpError, json, readJson, safe, str } from '@/lib/http';
 import {
   claimForDispatch, getOrderRow, getServiceRow, markFailed, markProcessing, toOrderRecord,
 } from '@/lib/orders';
-import { assertSafeProviderUrl, currentMode, dispatchToProvider, ProviderTimeout } from '@/lib/smm';
+import { getProviderCreds } from '@/lib/providers';
+import { assertSafeProviderUrl, currentMode, dispatchToProvider, ProviderTimeout, type ApiCreds } from '@/lib/smm';
 
 export const maxDuration = 30;
 
@@ -20,12 +20,17 @@ export async function POST(req: Request) {
 
     // Toutes les vérifications de configuration AVANT de toucher au statut.
     const mode = currentMode();
-    if (mode === 'LIVE' && !env.smmApiKey) {
-      throw new HttpError(400, 'SMM_API_KEY manquante : configurez-la dans Vercel (ou activez SMM_MOCK_MODE hors production).');
-    }
     const service = await getServiceRow(existing.service_id);
     if (!service) throw new HttpError(400, 'Le service de cette commande a été supprimé : recréez-le avant de relancer.');
-    if (mode === 'LIVE') await assertSafeProviderUrl(service.provider_url);
+
+    let creds: ApiCreds | null = null;
+    let providerId: string | null = service.provider_id;
+    if (mode === 'LIVE') {
+      const c = await getProviderCreds(service.provider_id);
+      providerId = c.id;
+      creds = { url: c.url, key: c.key };
+      await assertSafeProviderUrl(c.url);
+    }
 
     // Transition atomique : une seule requête peut passer en DISPATCHING.
     const claimed = await claimForDispatch(orderNumber);
@@ -35,16 +40,15 @@ export async function POST(req: Request) {
     }
 
     try {
-      const result = await dispatchToProvider(mode, {
-        providerUrl: service.provider_url,
+      const result = await dispatchToProvider(mode, creds, {
         providerServiceId: service.provider_service_id,
         link: claimed.target_link,
         quantity: claimed.quantity,
       });
-      const updated = await markProcessing(
-        claimed.id, result.externalOrderId, result.startCount, result.remains, result.progressPercent, null,
+      await markProcessing(
+        claimed.id, result.externalOrderId, result.startCount, result.remains, result.progressPercent, null, providerId,
       );
-      const full = (await getOrderRow(orderNumber)) ?? updated;
+      const full = await getOrderRow(orderNumber);
       return json({ order: toOrderRecord(full!), mode: result.mode });
     } catch (err) {
       const timeout = err instanceof ProviderTimeout;

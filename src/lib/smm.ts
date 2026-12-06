@@ -58,12 +58,17 @@ export async function assertSafeProviderUrl(raw: string): Promise<URL> {
   return url;
 }
 
-// ───────────── Appels fournisseur (API SMM standard /api/v2) ─────────────
+// ───────────── Appels fournisseur (API SMM standard « /api/v2 ») ─────────────
 export class ProviderTimeout extends Error {}
 
-async function providerCall(urlStr: string, params: Record<string, string>, timeoutMs = 15000): Promise<Record<string, unknown>> {
-  const url = await assertSafeProviderUrl(urlStr);
-  const body = new URLSearchParams({ key: env.smmApiKey, ...params });
+export interface ApiCreds {
+  url: string;
+  key: string;
+}
+
+async function providerCall(creds: ApiCreds, params: Record<string, string>, timeoutMs = 15000): Promise<unknown> {
+  const url = await assertSafeProviderUrl(creds.url);
+  const body = new URLSearchParams({ key: creds.key, ...params });
   let res: Response;
   try {
     res = await fetch(url, {
@@ -87,15 +92,20 @@ async function providerCall(urlStr: string, params: Record<string, string>, time
   } catch {
     throw new Error(`Réponse fournisseur illisible (HTTP ${res.status}).`);
   }
-  if (!data || typeof data !== 'object') throw new Error('Réponse fournisseur inattendue.');
-  const rec = data as Record<string, unknown>;
-  if (typeof rec.error === 'string') throw new Error(`Fournisseur : ${rec.error}`);
+  if (data && typeof data === 'object' && !Array.isArray(data)) {
+    const err = (data as Record<string, unknown>).error;
+    if (typeof err === 'string') throw new Error(`Fournisseur : ${err}`);
+  }
   if (!res.ok) throw new Error(`Fournisseur : HTTP ${res.status}`);
-  return rec;
+  return data;
+}
+
+function asRecord(v: unknown): Record<string, unknown> {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('Réponse fournisseur inattendue.');
+  return v as Record<string, unknown>;
 }
 
 export interface DispatchInput {
-  providerUrl: string;
   providerServiceId: number;
   link: string;
   quantity: number;
@@ -116,29 +126,31 @@ export function currentMode(): SmmMode {
     if ((err as { mockInProd?: boolean }).mockInProd) {
       throw new HttpError(
         503,
-        'SMM_MOCK_MODE=true est interdit en production : retirez la variable ou renseignez SMM_API_KEY. Aucune commande modifiée.',
+        'SMM_MOCK_MODE=true est interdit en production : retirez cette variable. Aucune commande modifiée.',
       );
     }
     throw err;
   }
 }
 
-export async function dispatchToProvider(mode: SmmMode, input: DispatchInput): Promise<DispatchResult> {
-  if (mode === 'MOCK') {
+export async function dispatchToProvider(mode: SmmMode, creds: ApiCreds | null, input: DispatchInput): Promise<DispatchResult> {
+  if (mode === 'MOCK' || !creds) {
     return {
       externalOrderId: `MOCK-${Math.floor(100000 + Math.random() * 900000)}`,
       startCount: 0,
       remains: input.quantity,
       progressPercent: 10,
-      mode,
+      mode: 'MOCK',
     };
   }
-  const data = await providerCall(input.providerUrl, {
-    action: 'add',
-    service: String(input.providerServiceId),
-    link: input.link,
-    quantity: String(input.quantity),
-  });
+  const data = asRecord(
+    await providerCall(creds, {
+      action: 'add',
+      service: String(input.providerServiceId),
+      link: input.link,
+      quantity: String(input.quantity),
+    }),
+  );
   const id = data.order;
   if (id === undefined || id === null || String(id) === '') throw new Error('Le fournisseur n’a pas renvoyé de numéro de commande.');
   return { externalOrderId: String(id), startCount: 0, remains: input.quantity, progressPercent: 10, mode };
@@ -153,14 +165,13 @@ export interface SyncSnapshot {
 }
 
 interface SyncInput {
-  providerUrl: string;
   externalOrderId: string;
   quantity: number;
   dispatchedAt: Date | null;
 }
 
-export async function fetchProviderStatus(mode: SmmMode, o: SyncInput, timeoutMs = 10000): Promise<SyncSnapshot> {
-  if (mode === 'MOCK' || o.externalOrderId.startsWith('MOCK-')) {
+export async function fetchProviderStatus(creds: ApiCreds | null, o: SyncInput, timeoutMs = 10000): Promise<SyncSnapshot> {
+  if (!creds || o.externalOrderId.startsWith('MOCK-')) {
     const elapsed = o.dispatchedAt ? (Date.now() - o.dispatchedAt.getTime()) / 1000 : 0;
     const pct = Math.min(100, Math.round(10 + elapsed * 1.5));
     if (pct >= 100) return { status: 'COMPLETED', startCount: 0, remains: 0, progressPercent: 100, adminNote: null };
@@ -172,7 +183,7 @@ export async function fetchProviderStatus(mode: SmmMode, o: SyncInput, timeoutMs
       adminNote: null,
     };
   }
-  const data = await providerCall(o.providerUrl, { action: 'status', order: o.externalOrderId }, timeoutMs);
+  const data = asRecord(await providerCall(creds, { action: 'status', order: o.externalOrderId }, timeoutMs));
   const status = String(data.status ?? '').toLowerCase();
   const start = Number(data.start_count);
   const remains = Number(data.remains);
@@ -199,4 +210,45 @@ export async function fetchProviderStatus(mode: SmmMode, o: SyncInput, timeoutMs
     default: // pending, in progress, processing…
       return { status: 'PROCESSING', startCount, remains: rem, progressPercent: Math.max(pct, 10), adminNote: null };
   }
+}
+
+// ───────────── Outils d'administration : solde et catalogue du fournisseur ─────────────
+export async function fetchBalance(creds: ApiCreds): Promise<{ balance: number; currency: string }> {
+  const data = asRecord(await providerCall(creds, { action: 'balance' }, 12000));
+  const balance = Number(data.balance);
+  if (!Number.isFinite(balance)) throw new Error('Solde illisible dans la réponse du fournisseur.');
+  return { balance, currency: typeof data.currency === 'string' ? data.currency : '' };
+}
+
+export interface CatalogItem {
+  id: number;
+  name: string;
+  category: string;
+  rate: number;
+  min: number;
+  max: number;
+  refill: boolean;
+}
+
+export async function fetchProviderCatalog(creds: ApiCreds, q: string, limit = 150): Promise<CatalogItem[]> {
+  const data = await providerCall(creds, { action: 'services' }, 25000);
+  if (!Array.isArray(data)) throw new Error('Catalogue fournisseur illisible.');
+  const needle = q.trim().toLowerCase();
+  const out: CatalogItem[] = [];
+  for (const raw of data) {
+    if (!raw || typeof raw !== 'object') continue;
+    const r = raw as Record<string, unknown>;
+    const id = Number(r.service);
+    const rate = Number(r.rate);
+    if (!Number.isFinite(id) || !Number.isFinite(rate)) continue;
+    const name = String(r.name ?? '');
+    const category = String(r.category ?? '');
+    if (needle && !`${name} ${category}`.toLowerCase().includes(needle)) continue;
+    out.push({
+      id, name: name.slice(0, 200), category: category.slice(0, 120), rate,
+      min: Number(r.min) || 1, max: Number(r.max) || 1,
+      refill: r.refill === true || r.refill === 'true' || r.refill === 1,
+    });
+  }
+  return out.sort((a, b) => a.rate - b.rate).slice(0, limit);
 }

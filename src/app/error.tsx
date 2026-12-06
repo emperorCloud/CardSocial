@@ -2,15 +2,11 @@
 
 export default function GlobalError({ reset }: { error: Error; reset: () => void }) {
   return (
-    <div className="min-h-screen flex items-center justify-center p-6">
-      <div className="max-w-md w-full border border-zinc-200 rounded-xl p-8 text-center">
-        <h2 className="text-xl font-bold mb-2">Interruption temporaire</h2>
-        <p className="text-sm text-zinc-600 mb-6">Un incident technique est survenu. Réessayez dans un instant.</p>
-        <button
-          type="button"
-          onClick={reset}
-          className="px-5 py-2.5 rounded-lg bg-[#09090B] text-white text-sm font-semibold cursor-pointer"
-        >
+    <div className="flex min-h-dvh items-center justify-center p-6">
+      <div className="card w-full max-w-md p-8 text-center">
+        <h1 className="text-xl font-bold text-white">Interruption temporaire</h1>
+        <p className="mt-2 text-sm text-zinc-400">Un incident technique est survenu. Réessayez dans un instant.</p>
+        <button type="button" onClick={reset} className="btn btn-primary mt-6">
           Réessayer
         </button>
       </div>

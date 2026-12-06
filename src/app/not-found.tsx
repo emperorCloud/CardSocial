@@ -1,13 +1,15 @@
+import Image from 'next/image';
 import Link from 'next/link';
 
 export default function NotFound() {
   return (
-    <div className="min-h-screen flex items-center justify-center p-6">
-      <div className="max-w-md w-full border border-zinc-200 rounded-xl p-8 text-center">
-        <h2 className="text-xl font-bold mb-2">Page introuvable</h2>
-        <Link href="/" className="inline-block mt-4 px-5 py-2.5 rounded-lg bg-[#F97316] text-white text-sm font-semibold">
-          Retour à l’accueil
-        </Link>
+    <div className="flex min-h-dvh items-center justify-center p-6">
+      <div className="card w-full max-w-md p-10 text-center">
+        <Image src="/brand/logo.png" alt="CardSocial" width={150} height={42} className="mx-auto h-10 w-auto" />
+        <p className="mt-8 font-display text-6xl font-extrabold text-gradient">404</p>
+        <h1 className="mt-2 text-xl font-bold text-white">Page introuvable</h1>
+        <p className="mt-2 text-sm text-zinc-400">Cette page n’existe pas ou a été déplacée.</p>
+        <Link href="/" className="btn btn-primary mt-8">Retour à l’accueil</Link>
       </div>
     </div>
   );

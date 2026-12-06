@@ -1,5 +1,3 @@
-'use client';
-
 import React from 'react';
 import { Platform } from '@/types/cardsocial';
 

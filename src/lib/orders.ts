@@ -1,6 +1,7 @@
 import { randomInt } from 'node:crypto';
 import { query } from './db';
-import { currentMode, fetchProviderStatus } from './smm';
+import { currentMode, fetchProviderStatus, type ApiCreds } from './smm';
+import { getProviderCreds } from './providers';
 import type {
   AdminService, OrderRecord, OrderStatus, PaymentMethod, Platform, PublicService,
   PublicSettings, PublicTrackingRecord, ServiceCategory, ServiceTier,
@@ -10,7 +11,7 @@ import { smmModeLabel } from './env';
 // ───────────── Services & réglages ─────────────
 export interface ServiceRow {
   id: string; name: string; platform: Platform; category: ServiceCategory; tier: ServiceTier;
-  description: string; provider_url: string; provider_service_id: number; provider_cost_fcfa: number;
+  description: string; provider_id: string | null; provider_service_id: number; provider_cost_fcfa: number;
   rate_per_1000_fcfa: number; min_quantity: number; max_quantity: number; delivery_estimate: string;
   is_active: boolean;
 }
@@ -26,7 +27,7 @@ export function toPublicService(r: ServiceRow): PublicService {
 export function toAdminService(r: ServiceRow): AdminService {
   return {
     ...toPublicService(r),
-    providerUrl: r.provider_url,
+    providerId: r.provider_id,
     providerServiceId: r.provider_service_id,
     providerCostFcfa: r.provider_cost_fcfa,
   };
@@ -63,7 +64,8 @@ export interface OrderRow {
   payment_method: PaymentMethod; transaction_ref: string; receipt_url: string; customer_whatsapp: string | null;
   status: OrderStatus; external_order_id: string | null; start_count: number | null; remains: number | null;
   progress_percent: number; admin_note: string | null; created_at: Date | string; updated_at: Date | string;
-  dispatched_at: Date | string | null; last_synced_at: Date | string | null; provider_url?: string | null;
+  dispatched_at: Date | string | null; last_synced_at: Date | string | null;
+  provider_id: string | null; service_provider_id?: string | null;
 }
 
 const iso = (v: Date | string) => new Date(v).toISOString();
@@ -91,7 +93,7 @@ export function toPublicTracking(r: OrderRow): PublicTrackingRecord {
   };
 }
 
-const ORDER_SELECT = `SELECT o.*, s.provider_url FROM orders o LEFT JOIN services s ON s.id = o.service_id`;
+const ORDER_SELECT = `SELECT o.*, s.provider_id AS service_provider_id FROM orders o LEFT JOIN services s ON s.id = o.service_id`;
 
 export async function getOrderRow(orderNumber: string): Promise<OrderRow | null> {
   const rows = await query<OrderRow>(`${ORDER_SELECT} WHERE o.order_number = $1`, [orderNumber]);
@@ -122,12 +124,13 @@ export async function claimForDispatch(orderNumber: string): Promise<OrderRow | 
 
 export async function markProcessing(
   id: string, ext: string, startCount: number, remains: number, pct: number, note: string | null,
+  providerId: string | null,
 ): Promise<OrderRow | null> {
   const rows = await query<OrderRow>(
     `UPDATE orders SET status = 'PROCESSING', external_order_id = $2, start_count = $3, remains = $4,
-       progress_percent = $5, admin_note = $6, dispatched_at = now(), updated_at = now()
+       progress_percent = $5, admin_note = $6, provider_id = $7, dispatched_at = now(), updated_at = now()
      WHERE id = $1 AND status = 'DISPATCHING' RETURNING *`,
-    [id, ext, startCount, remains, pct, note],
+    [id, ext, startCount, remains, pct, note, providerId],
   );
   return rows[0] ?? null;
 }
@@ -151,14 +154,23 @@ export async function rejectOrder(orderNumber: string, note: string): Promise<Or
 }
 
 // ───────────── Synchronisation de statut ─────────────
+/** Fournisseur effectif d'une commande : celui utilisé à l'envoi, sinon celui du service. */
+function providerIdOf(row: OrderRow): string | null {
+  return row.provider_id ?? row.service_provider_id ?? null;
+}
+
 /** Synchronise une commande PROCESSING. Retourne true si une mise à jour a été écrite. */
-export async function syncOrder(row: OrderRow, timeoutMs = 10000): Promise<boolean> {
+export async function syncOrder(row: OrderRow, timeoutMs = 10000, creds?: ApiCreds | null): Promise<boolean> {
   if (row.status !== 'PROCESSING' || !row.external_order_id) return false;
   const mode = currentMode();
+  let apiCreds: ApiCreds | null = creds ?? null;
+  if (mode === 'LIVE' && !row.external_order_id.startsWith('MOCK-') && !apiCreds) {
+    const c = await getProviderCreds(providerIdOf(row), { allowInactive: true });
+    apiCreds = { url: c.url, key: c.key };
+  }
   const snap = await fetchProviderStatus(
-    mode,
+    apiCreds,
     {
-      providerUrl: row.provider_url ?? '',
       externalOrderId: row.external_order_id,
       quantity: row.quantity,
       dispatchedAt: row.dispatched_at ? new Date(row.dispatched_at) : null,
@@ -194,9 +206,28 @@ export async function syncProcessingOrders(maxOrders = 50): Promise<{ updatedCou
   );
   let updatedCount = 0;
   let errors = 0;
+
+  const credsById = new Map<string, ApiCreds | null>();
+  for (const id of new Set(rows.map(providerIdOf).filter((x): x is string => !!x))) {
+    try {
+      const c = await getProviderCreds(id, { allowInactive: true });
+      credsById.set(id, { url: c.url, key: c.key });
+    } catch (err) {
+      console.error('[sync] fournisseur inutilisable', id, err);
+      credsById.set(id, null);
+    }
+  }
+
   for (let i = 0; i < rows.length; i += 5) {
     const chunk = rows.slice(i, i + 5);
-    const results = await Promise.allSettled(chunk.map((r) => syncOrder(r)));
+    const results = await Promise.allSettled(
+      chunk.map((r) => {
+        const pid = providerIdOf(r);
+        const creds = pid ? credsById.get(pid) : undefined;
+        if (pid && creds === null) return Promise.reject(new Error('Clé fournisseur indisponible'));
+        return syncOrder(r, 10000, creds ?? undefined);
+      }),
+    );
     results.forEach((res, idx) => {
       if (res.status === 'fulfilled') {
         if (res.value) updatedCount++;

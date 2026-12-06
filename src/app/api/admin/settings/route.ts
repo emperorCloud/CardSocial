@@ -1,6 +1,5 @@
 import { requireAdmin } from '@/lib/auth';
 import { query } from '@/lib/db';
-import { env, maskedSmmKey } from '@/lib/env';
 import { HttpError, json, readJson, safe, str } from '@/lib/http';
 import { getPublicSettings, getStoredSettings } from '@/lib/orders';
 
@@ -24,6 +23,6 @@ export async function POST(req: Request) {
        ON CONFLICT (key) DO UPDATE SET value = $1::jsonb`,
       [JSON.stringify(next)],
     );
-    return json({ settings: await getPublicSettings(), maskedSmmApiKey: maskedSmmKey(), hasSmmApiKey: Boolean(env.smmApiKey) });
+    return json({ settings: await getPublicSettings() });
   });
 }

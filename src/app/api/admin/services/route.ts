@@ -3,7 +3,7 @@ import { requireAdmin } from '@/lib/auth';
 import { query } from '@/lib/db';
 import { HttpError, json, readJson, safe, str } from '@/lib/http';
 import { listServiceRows, toAdminService } from '@/lib/orders';
-import { parseProviderUrl } from '@/lib/smm';
+import { getProviderRow } from '@/lib/providers';
 import { intInRange } from '@/lib/validators';
 import { CATEGORIES, PLATFORMS, type ServiceCategory, type ServiceTier, type Platform } from '@/types/cardsocial';
 
@@ -23,9 +23,8 @@ export async function POST(req: Request) {
     if (!CATEGORIES.includes(category)) throw new HttpError(400, 'Catégorie invalide.');
     if (!TIERS.includes(tier)) throw new HttpError(400, 'Gamme invalide.');
 
-    const providerUrlRaw = str(b.providerUrl, 300) || process.env.SMM_API_URL?.trim() || '';
-    if (!providerUrlRaw) throw new HttpError(400, 'URL du fournisseur requise (ou définissez SMM_API_URL).');
-    const providerUrl = parseProviderUrl(providerUrlRaw).toString();
+    const providerId = str(b.providerId, 80) || null;
+    if (providerId && !(await getProviderRow(providerId))) throw new HttpError(400, 'Fournisseur introuvable.');
 
     const providerServiceId = intInRange(b.providerServiceId, 1, 2_000_000_000, 'L’ID de service fournisseur');
     const providerCost = intInRange(b.providerCostFcfa ?? 0, 0, 10_000_000, 'Le coût fournisseur');
@@ -39,13 +38,13 @@ export async function POST(req: Request) {
 
     const id = str(b.id, 80) || `svc-${randomBytes(5).toString('hex')}`;
     await query(
-      `INSERT INTO services (id, name, platform, category, tier, description, provider_url, provider_service_id,
+      `INSERT INTO services (id, name, platform, category, tier, description, provider_id, provider_service_id,
          provider_cost_fcfa, rate_per_1000_fcfa, min_quantity, max_quantity, delivery_estimate, is_active)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
-       ON CONFLICT (id) DO UPDATE SET name=$2, platform=$3, category=$4, tier=$5, description=$6, provider_url=$7,
+       ON CONFLICT (id) DO UPDATE SET name=$2, platform=$3, category=$4, tier=$5, description=$6, provider_id=$7,
          provider_service_id=$8, provider_cost_fcfa=$9, rate_per_1000_fcfa=$10, min_quantity=$11,
          max_quantity=$12, delivery_estimate=$13, is_active=$14, updated_at=now()`,
-      [id, name, platform, category, tier, str(b.description, 400), providerUrl, providerServiceId, providerCost,
+      [id, name, platform, category, tier, str(b.description, 400), providerId, providerServiceId, providerCost,
        rate, min, max, str(b.deliveryEstimate, 60) || 'Variable', b.isActive !== false],
     );
     const rows = await listServiceRows(false);

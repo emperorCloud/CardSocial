@@ -1,4 +1,5 @@
 import { rawQuery } from './neon';
+import { encryptSecret } from './crypto';
 import { DEFAULT_PUBLIC_SETTINGS, DEFAULT_SERVICES } from './seed';
 
 const DDL: string[] = [
@@ -9,13 +10,24 @@ const DDL: string[] = [
      category text NOT NULL,
      tier text NOT NULL,
      description text NOT NULL DEFAULT '',
-     provider_url text NOT NULL,
+     provider_url text,
+     provider_id text,
      provider_service_id integer NOT NULL,
      provider_cost_fcfa integer NOT NULL DEFAULT 0,
      rate_per_1000_fcfa integer NOT NULL,
      min_quantity integer NOT NULL,
      max_quantity integer NOT NULL,
      delivery_estimate text NOT NULL DEFAULT '',
+     is_active boolean NOT NULL DEFAULT true,
+     created_at timestamptz NOT NULL DEFAULT now(),
+     updated_at timestamptz NOT NULL DEFAULT now()
+   )`,
+  `CREATE TABLE IF NOT EXISTS providers (
+     id text PRIMARY KEY,
+     name text NOT NULL,
+     api_url text NOT NULL,
+     api_key_enc text NOT NULL,
+     fcfa_per_unit numeric(14,4) NOT NULL DEFAULT 600,
      is_active boolean NOT NULL DEFAULT true,
      created_at timestamptz NOT NULL DEFAULT now(),
      updated_at timestamptz NOT NULL DEFAULT now()
@@ -54,8 +66,13 @@ const DDL: string[] = [
      created_at timestamptz NOT NULL DEFAULT now(),
      updated_at timestamptz NOT NULL DEFAULT now(),
      dispatched_at timestamptz,
-     last_synced_at timestamptz
+     last_synced_at timestamptz,
+     provider_id text
    )`,
+  // Mises à niveau d'une base créée avant le multi-fournisseurs.
+  `ALTER TABLE services ADD COLUMN IF NOT EXISTS provider_id text`,
+  `ALTER TABLE services ALTER COLUMN provider_url DROP NOT NULL`,
+  `ALTER TABLE orders ADD COLUMN IF NOT EXISTS provider_id text`,
   // Une même référence SMS / une même capture ne peut servir qu'à une commande non rejetée.
   `CREATE UNIQUE INDEX IF NOT EXISTS orders_ref_active_uq
      ON orders (upper(transaction_ref)) WHERE status <> 'REJECTED'`,
@@ -93,18 +110,47 @@ export async function ensureSchema(): Promise<void> {
   if (seeded.length === 0) {
     for (const s of DEFAULT_SERVICES) {
       await rawQuery(
-        `INSERT INTO services (id, name, platform, category, tier, description, provider_url,
+        `INSERT INTO services (id, name, platform, category, tier, description, provider_id,
            provider_service_id, provider_cost_fcfa, rate_per_1000_fcfa, min_quantity, max_quantity,
            delivery_estimate, is_active)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
          ON CONFLICT (id) DO NOTHING`,
         [
-          s.id, s.name, s.platform, s.category, s.tier, s.description, s.providerUrl,
+          s.id, s.name, s.platform, s.category, s.tier, s.description, s.providerId,
           s.providerServiceId, s.providerCostFcfa, s.ratePer1000Fcfa, s.minQuantity, s.maxQuantity,
           s.deliveryEstimate, s.isActive,
         ],
       );
     }
     await rawQuery(`INSERT INTO settings (key, value) VALUES ('seeded', 'true'::jsonb) ON CONFLICT (key) DO NOTHING`);
+  }
+
+  await bootstrapProviderFromEnv();
+}
+
+/**
+ * Compatibilité : si SMM_API_KEY et SMM_API_URL sont définies et qu'aucun fournisseur n'existe,
+ * un fournisseur « principal » est créé (clé chiffrée) et rattaché aux services sans fournisseur.
+ */
+export async function bootstrapProviderFromEnv(): Promise<void> {
+  const key = (process.env.SMM_API_KEY ?? '').trim();
+  const url = (process.env.SMM_API_URL ?? '').trim();
+  if (!key || !url) return;
+  const count = await rawQuery<{ n: string }>(`SELECT count(*)::text AS n FROM providers`);
+  if (Number(count[0]?.n ?? 0) > 0) return;
+  let name = 'Fournisseur principal';
+  try {
+    name = new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return;
+  }
+  try {
+    await rawQuery(
+      `INSERT INTO providers (id, name, api_url, api_key_enc) VALUES ('prov-main', $1, $2, $3) ON CONFLICT (id) DO NOTHING`,
+      [name, url, encryptSecret(key)],
+    );
+    await rawQuery(`UPDATE services SET provider_id = 'prov-main' WHERE provider_id IS NULL`);
+  } catch (err) {
+    console.error('[bootstrap-provider]', err);
   }
 }

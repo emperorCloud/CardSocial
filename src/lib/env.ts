@@ -66,9 +66,3 @@ export function smmModeLabel(): SmmMode {
     return 'LIVE';
   }
 }
-
-export function maskedSmmKey(): string {
-  const k = env.smmApiKey;
-  if (!k) return '';
-  return k.length <= 8 ? '••••' : `${k.slice(0, 3)}••••${k.slice(-3)}`;
-}

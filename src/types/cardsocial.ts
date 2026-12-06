@@ -26,7 +26,7 @@ export interface PublicService {
 }
 
 export interface AdminService extends PublicService {
-  providerUrl: string;
+  providerId: string | null;
   providerServiceId: number;
   providerCostFcfa: number;
 }
@@ -133,37 +133,37 @@ export const STATUS_META: Record<
   PENDING_PAYMENT: {
     label: 'En attente de vérification du reçu',
     shortLabel: 'Vérif. paiement',
-    colorClass: 'text-[#09090B] bg-[#FACC15]/25 border-[#FACC15]',
+    colorClass: 'text-amber-300 bg-amber-400/10 border-amber-400/30',
   },
   DISPATCHING: {
     label: 'Envoi vers le fournisseur SMM',
     shortLabel: 'Envoi API',
-    colorClass: 'text-[#F97316] bg-[#F97316]/10 border-[#F97316]/40',
+    colorClass: 'text-orange-300 bg-orange-500/10 border-orange-500/30',
   },
   PROCESSING: {
     label: 'Acceptée · Livraison en cours',
     shortLabel: 'En cours',
-    colorClass: 'text-[#F97316] bg-[#F97316]/10 border-[#F97316]/40',
+    colorClass: 'text-orange-300 bg-orange-500/10 border-orange-500/30',
   },
   COMPLETED: {
     label: 'Livrée à 100 %',
     shortLabel: 'Terminée',
-    colorClass: 'text-emerald-800 bg-emerald-50 border-emerald-300',
+    colorClass: 'text-emerald-300 bg-emerald-500/10 border-emerald-500/30',
   },
   PARTIAL: {
     label: 'Livrée partiellement',
     shortLabel: 'Partielle',
-    colorClass: 'text-amber-800 bg-amber-50 border-amber-300',
+    colorClass: 'text-yellow-300 bg-yellow-400/10 border-yellow-400/30',
   },
   REJECTED: {
     label: 'Paiement invalide / Rejetée',
     shortLabel: 'Rejetée',
-    colorClass: 'text-red-800 bg-red-50 border-red-300',
+    colorClass: 'text-red-300 bg-red-500/10 border-red-500/30',
   },
   FAILED: {
     label: 'Erreur API fournisseur',
     shortLabel: 'Erreur API',
-    colorClass: 'text-red-800 bg-red-50 border-red-300',
+    colorClass: 'text-red-300 bg-red-500/10 border-red-500/30',
   },
 };
 
@@ -191,4 +191,25 @@ export function formatDateFr(iso: string): string {
     hour: '2-digit',
     minute: '2-digit',
   }).format(d);
+}
+
+export interface ProviderInfo {
+  id: string;
+  name: string;
+  apiUrl: string;
+  /** Valeur de 1 unité de la devise du fournisseur en FCFA (ex. 600 si le panneau facture en USD). */
+  fcfaPerUnit: number;
+  isActive: boolean;
+  maskedKey: string;
+}
+
+export interface ProviderCatalogItem {
+  id: number;
+  name: string;
+  category: string;
+  /** Tarif / 1000 dans la devise du fournisseur. */
+  rate: number;
+  min: number;
+  max: number;
+  refill: boolean;
 }

@@ -1,10 +1,5 @@
 import type { AdminService } from '@/types/cardsocial';
 
-// URL du panneau fournisseur utilisée pour les services de démonstration.
-// Renseignez SMM_API_URL avant le premier démarrage, ou corrigez chaque service dans l'admin.
-export const PLACEHOLDER_PROVIDER_URL = 'https://panel-fournisseur.example/api/v2';
-const PROVIDER_URL = process.env.SMM_API_URL?.trim() || PLACEHOLDER_PROVIDER_URL;
-
 export const DEFAULT_SERVICES: AdminService[] = [
   {
     id: 'svc-tt-views-eco',
@@ -13,7 +8,7 @@ export const DEFAULT_SERVICES: AdminService[] = [
     category: 'VIEWS',
     tier: 'ECONOMIQUE',
     description: 'Boost rapide à petit budget pour lancer la portée initiale. Sans garantie de rétention.',
-    providerUrl: PROVIDER_URL,
+    providerId: null,
     providerServiceId: 1012,
     providerCostFcfa: 200,
     ratePer1000Fcfa: 450,
@@ -29,7 +24,7 @@ export const DEFAULT_SERVICES: AdminService[] = [
     category: 'FOLLOWERS',
     tier: 'STANDARD',
     description: 'Meilleur compromis qualité-prix avec remplacement automatique des pertes pendant 30 jours.',
-    providerUrl: PROVIDER_URL,
+    providerId: null,
     providerServiceId: 1048,
     providerCostFcfa: 1200,
     ratePer1000Fcfa: 2600,
@@ -45,7 +40,7 @@ export const DEFAULT_SERVICES: AdminService[] = [
     category: 'FOLLOWERS',
     tier: 'ECONOMIQUE',
     description: 'Idéal pour gonfler un compteur rapidement à petit budget. Pertes possibles sans refill.',
-    providerUrl: PROVIDER_URL,
+    providerId: null,
     providerServiceId: 3004,
     providerCostFcfa: 550,
     ratePer1000Fcfa: 1200,
@@ -61,7 +56,7 @@ export const DEFAULT_SERVICES: AdminService[] = [
     category: 'FOLLOWERS',
     tier: 'STANDARD',
     description: 'Croissance fiable avec garantie Refill 30 jours pour protéger votre réputation.',
-    providerUrl: PROVIDER_URL,
+    providerId: null,
     providerServiceId: 3021,
     providerCostFcfa: 1100,
     ratePer1000Fcfa: 2500,
@@ -77,7 +72,7 @@ export const DEFAULT_SERVICES: AdminService[] = [
     category: 'FOLLOWERS',
     tier: 'PREMIUM',
     description: 'Profils réalistes avec photos et livraison progressive sur plusieurs jours pour pages pro.',
-    providerUrl: PROVIDER_URL,
+    providerId: null,
     providerServiceId: 3090,
     providerCostFcfa: 2100,
     ratePer1000Fcfa: 4500,
@@ -93,7 +88,7 @@ export const DEFAULT_SERVICES: AdminService[] = [
     category: 'LIKES',
     tier: 'STANDARD',
     description: 'Engagement stable et naturel sur vos publications et Reels Instagram.',
-    providerUrl: PROVIDER_URL,
+    providerId: null,
     providerServiceId: 2015,
     providerCostFcfa: 400,
     ratePer1000Fcfa: 900,
@@ -109,7 +104,7 @@ export const DEFAULT_SERVICES: AdminService[] = [
     category: 'FOLLOWERS',
     tier: 'PREMIUM',
     description: 'Comptes réalistes avec publications et ajout progressif anti-blocage pour marques.',
-    providerUrl: PROVIDER_URL,
+    providerId: null,
     providerServiceId: 2088,
     providerCostFcfa: 1900,
     ratePer1000Fcfa: 4200,
@@ -125,7 +120,7 @@ export const DEFAULT_SERVICES: AdminService[] = [
     category: 'VIEWS',
     tier: 'STANDARD',
     description: 'Vues durables avec temps de visionnage élevé pour vidéos longues et Shorts.',
-    providerUrl: PROVIDER_URL,
+    providerId: null,
     providerServiceId: 4010,
     providerCostFcfa: 1400,
     ratePer1000Fcfa: 3200,
@@ -141,7 +136,7 @@ export const DEFAULT_SERVICES: AdminService[] = [
     category: 'COMMENTS',
     tier: 'PREMIUM',
     description: 'Commentaires réalistes et pertinents livrés progressivement pour stimuler l’algorithme.',
-    providerUrl: PROVIDER_URL,
+    providerId: null,
     providerServiceId: 4075,
     providerCostFcfa: 4000,
     ratePer1000Fcfa: 8500,
@@ -154,6 +149,7 @@ export const DEFAULT_SERVICES: AdminService[] = [
 
 // Numéros de démonstration : tant qu'ils ne sont pas remplacés dans l'admin,
 // la création de commande est refusée (voir /api/orders).
+export const PLACEHOLDER_WHATSAPP = '237699001122';
 export const PLACEHOLDER_NUMBERS = ['+237 699 00 11 22', '+237 677 00 33 44'];
 
 export const DEFAULT_PUBLIC_SETTINGS = {
@@ -161,5 +157,5 @@ export const DEFAULT_PUBLIC_SETTINGS = {
   omMerchantName: process.env.OM_MERCHANT_NAME?.trim() || 'CARDSOCIAL DIGITAL SARL',
   momoMerchantNumber: process.env.MOMO_MERCHANT_NUMBER?.trim() || PLACEHOLDER_NUMBERS[1],
   momoMerchantName: process.env.MOMO_MERCHANT_NAME?.trim() || 'CARDSOCIAL DIGITAL SARL',
-  adminWhatsapp: process.env.ADMIN_WHATSAPP?.trim() || '237699001122',
+  adminWhatsapp: process.env.ADMIN_WHATSAPP?.trim() || PLACEHOLDER_WHATSAPP,
 };
