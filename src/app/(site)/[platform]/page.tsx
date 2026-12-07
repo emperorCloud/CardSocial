@@ -10,7 +10,6 @@ import { PLATFORM_PAGES, SLUG_TO_PLATFORM, siteUrl } from '@/lib/site';
 import { CATEGORIES, CATEGORY_LABELS, PLATFORM_LABELS } from '@/types/cardsocial';
 
 export const dynamic = 'force-dynamic';
-export const dynamicParams = false;
 
 export function generateStaticParams() {
   return Object.values(PLATFORM_PAGES).map((p) => ({ platform: p.slug }));
